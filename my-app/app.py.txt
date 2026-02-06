@@ -1,0 +1,121 @@
+import streamlit as st
+import google.generativeai as genai
+from PIL import Image
+
+# --- デザイン設定（Re:CENO風のクリーンなUI） ---
+st.set_page_config(page_title="Interior Proposal AI", page_icon="🛋️", layout="wide")
+
+st.markdown("""
+    <style>
+    /* フォントと全体設定 */
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;700&display=swap');
+    html, body, [class*="css"] {
+        font-family: 'Noto Sans JP', sans-serif;
+        color: #444;
+    }
+    .main { background-color: #ffffff; }
+
+    /* 入力エリアのカードデザイン */
+    .section-card {
+        background-color: #f9f9f9;
+        padding: 25px;
+        border-radius: 8px;
+        margin-bottom: 25px;
+        border: 1px solid #e0e0e0;
+    }
+    h3 { color: #333; font-weight: 700; margin-bottom: 10px; font-size: 1.1rem; }
+    p { font-size: 0.9rem; color: #666; margin-bottom: 15px; }
+
+    /* 生成ボタンのデザイン */
+    .stButton>button {
+        background-color: #333;
+        color: white;
+        width: 100%;
+        padding: 15px;
+        font-size: 16px;
+        border-radius: 4px;
+        border: none;
+        transition: 0.3s;
+    }
+    .stButton>button:hover {
+        background-color: #555;
+        color: white;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+# --- サイドバー（設定） ---
+with st.sidebar:
+    st.header("⚙️ 設定")
+    api_key = st.text_input("Gemini API Key", type="password")
+    st.markdown("---")
+    tone = st.radio("文章の雰囲気", ["親しみやすく・柔らかく", "論理的・プロフェッショナル", "高級感・エレガント"])
+
+# --- メイン画面 ---
+st.title("🛋️ インテリア・リノベ提案アプリ")
+st.write("お客様の「現状」と「提案イメージ」を入れるだけで、プロ並みの提案文を作成します。")
+
+# 1. 現状 (Before)
+st.markdown('<div class="section-card">', unsafe_allow_html=True)
+st.markdown("### 📸 1. 現状のお部屋 (Before)")
+st.markdown("お客様宅の写真や、図面画像をここにドロップしてください。")
+current_files = st.file_uploader("現状画像", type=["jpg", "png"], accept_multiple_files=True, key="before", label_visibility="collapsed")
+if current_files:
+    cols = st.columns(min(len(current_files), 6))
+    for i, file in enumerate(current_files):
+        cols[i % 6].image(Image.open(file), use_container_width=True)
+st.markdown('</div>', unsafe_allow_html=True)
+
+# 2. 相談メモ
+st.markdown('<div class="section-card">', unsafe_allow_html=True)
+st.markdown("### 📝 2. ご相談・ご要望メモ")
+user_memo = st.text_area("相談内容", placeholder="例：部屋が暗いので明るくしたい。北欧風の家具を探している。予算は...", height=100, label_visibility="collapsed")
+st.markdown('</div>', unsafe_allow_html=True)
+
+# 3. 提案 (After)
+st.markdown('<div class="section-card">', unsafe_allow_html=True)
+st.markdown("### ✨ 3. 今回の提案アイテム (After)")
+st.markdown("提案する家具や、仕上がりイメージ画像をここにドロップしてください。")
+proposal_files = st.file_uploader("提案画像", type=["jpg", "png"], accept_multiple_files=True, key="after", label_visibility="collapsed")
+if proposal_files:
+    cols = st.columns(min(len(proposal_files), 6))
+    for i, file in enumerate(proposal_files):
+        cols[i % 6].image(Image.open(file), use_container_width=True)
+st.markdown('</div>', unsafe_allow_html=True)
+
+# --- 実行ボタン ---
+if st.button("✨ 提案文章を作成する"):
+    if not api_key:
+        st.error("サイドバーにAPIキーを入力してください。")
+    elif not (current_files or proposal_files or user_memo):
+        st.warning("画像またはメモを入力してください。")
+    else:
+        try:
+            genai.configure(api_key=api_key)
+            model = genai.GenerativeModel('gemini-2.0-flash')
+            
+            with st.spinner("AIが画像を分析し、提案文を執筆中..."):
+                prompt = [
+                    f"あなたはプロのインテリアコーディネーターです。以下の情報を統合し、お客様への提案メールを作成してください。\nトーン：{tone}\n\n"
+                ]
+                
+                if user_memo: prompt.append(f"【お客様の要望】\n{user_memo}\n\n")
+                
+                if current_files:
+                    prompt.append("【現状の画像 (Before)】これらの画像の課題点に触れてください:\n")
+                    for f in current_files: prompt.append(Image.open(f))
+                
+                if proposal_files:
+                    prompt.append("\n\n【提案画像 (After)】これらの商品がいかに課題を解決し、素敵になるか描写してください:\n")
+                    for f in proposal_files: prompt.append(Image.open(f))
+
+                prompt.append("\n\nこれらを元に、魅力的な提案文章を出力してください。")
+                
+                response = model.generate_content(prompt)
+                
+                st.markdown("### 🎉 完成した提案文")
+                st.success("コピーしてご利用ください")
+                st.text_area("結果", response.text, height=400)
+                
+        except Exception as e:
+            st.error(f"エラー: {e}")
